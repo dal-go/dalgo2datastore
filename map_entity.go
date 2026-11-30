@@ -11,6 +11,9 @@ import (
 // Exists, an Update or a Delete.
 type mapEntity struct {
 	m *map[string]any
+	// noIndex, when set, records which loaded properties were stored
+	// unindexed, so a load-modify-save keeps them unindexed.
+	noIndex map[string]bool
 }
 
 var _ datastore.PropertyLoadSaver = mapEntity{}
@@ -22,6 +25,9 @@ func (e mapEntity) Load(properties []datastore.Property) error {
 	}
 	for _, p := range properties {
 		(*e.m)[p.Name] = fromDatastoreValue(p.Value)
+		if e.noIndex != nil && p.NoIndex {
+			e.noIndex[p.Name] = true
+		}
 	}
 	return nil
 }
@@ -30,7 +36,9 @@ func (e mapEntity) Load(properties []datastore.Property) error {
 func (e mapEntity) Save() ([]datastore.Property, error) {
 	properties := make([]datastore.Property, 0, len(*e.m))
 	for name, value := range *e.m {
-		properties = append(properties, datastore.Property{Name: name, Value: toDatastoreValue(value)})
+		properties = append(properties, datastore.Property{
+			Name: name, Value: toDatastoreValue(value), NoIndex: e.noIndex[name],
+		})
 	}
 	return properties, nil
 }

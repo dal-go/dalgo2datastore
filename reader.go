@@ -33,7 +33,8 @@ func (d *datastoreReader) Next() (rec record.Record, err error) {
 		rec = query.IntoRecord()
 		if rec == nil {
 			from := query.From()
-			rec = record.NewRecordWithIncompleteKey(from.Base().Name(), query.IDKind(), nil)
+			// Projected and aggregated records carry map data by dalgo's contract.
+			rec = record.NewRecordWithIncompleteKey(from.Base().Name(), query.IDKind(), map[string]any{})
 		}
 		rec.SetError(nil)
 		data := rec.Data()

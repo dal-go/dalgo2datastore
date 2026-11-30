@@ -80,3 +80,25 @@ func TestDatastoreDstWrapsOnlyMaps(t *testing.T) {
 		t.Errorf("struct pointer was wrapped: %T", got)
 	}
 }
+
+func TestMapEntityKeepsUnindexedPropertiesUnindexed(t *testing.T) {
+	m := map[string]any{}
+	e := mapEntity{m: &m, noIndex: map[string]bool{}}
+	if err := e.Load([]datastore.Property{
+		{Name: "Body", Value: "long text", NoIndex: true},
+		{Name: "Title", Value: "t"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m["Title"] = "changed"
+	m["New"] = int64(1)
+	properties, err := e.Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range properties {
+		if want := p.Name == "Body"; p.NoIndex != want {
+			t.Errorf("%s NoIndex = %v, want %v", p.Name, p.NoIndex, want)
+		}
+	}
+}

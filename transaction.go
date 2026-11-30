@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"cloud.google.com/go/datastore"
+	"github.com/dal-go/dalgo/condeval"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
@@ -83,16 +84,47 @@ func (tx transaction) ID() string {
 	return ""
 }
 
-func (tx transaction) Update(_ context.Context, _ *record.Key, _ []update.Update, _ ...dal.Precondition) error {
-	return dal.ErrNotSupported
+// Update reads the entity, applies the updates to it and writes it back, all
+// within the Datastore transaction, so the read and the write are atomic. An
+// unindexed property stays unindexed. Preconditions are refused rather than
+// ignored, so a caller relying on one fails closed.
+func (tx transaction) Update(_ context.Context, key *record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	if len(preconditions) > 0 {
+		return fmt.Errorf("%w: update preconditions are not implemented for datastore", dal.ErrNotSupported)
+	}
+	datastoreKey, isIncomplete, err := getDatastoreKey(key)
+	if err != nil {
+		return err
+	}
+	if isIncomplete {
+		return fmt.Errorf("transaction.Update() requires a complete key, got: %v", key)
+	}
+	data := map[string]any{}
+	entity := mapEntity{m: &data, noIndex: map[string]bool{}}
+	if err = tx.datastoreTx.Get(datastoreKey, entity); err != nil {
+		return handleGetByKeyError(key, err)
+	}
+	if err = condeval.ApplyUpdates(data, updates); err != nil {
+		return fmt.Errorf("failed to apply updates to %s: %w", key2str(datastoreKey), err)
+	}
+	if _, err = tx.datastoreTx.Put(datastoreKey, entity); err != nil {
+		return fmt.Errorf("failed to update %s: %w", key2str(datastoreKey), err)
+	}
+	return nil
 }
 
 func (tx transaction) UpdateRecord(ctx context.Context, record record.Record, updates []update.Update, preconditions ...dal.Precondition) error {
 	return tx.Update(ctx, record.Key(), updates, preconditions...)
 }
 
-func (tx transaction) UpdateMulti(_ context.Context, _ []*record.Key, _ []update.Update, _ ...dal.Precondition) error {
-	return dal.ErrNotSupported
+// UpdateMulti applies the same updates to each key, in the transaction.
+func (tx transaction) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	for i, key := range keys {
+		if err := tx.Update(ctx, key, updates, preconditions...); err != nil {
+			return fmt.Errorf("failed to update record %d out of %d: %w", i+1, len(keys), err)
+		}
+	}
+	return nil
 }
 
 func (tx transaction) Options() dal.TransactionOptions {
