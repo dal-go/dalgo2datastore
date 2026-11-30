@@ -40,9 +40,10 @@ func (tx transaction) Insert(c context.Context, record record.Record, opts ...da
 		// performs the write when the transaction commits, so a duplicate-key
 		// AlreadyExists status can NOT surface from this call — it surfaces
 		// from the Commit inside runInTransaction, which classifies it there.
-		if _, err = tx.datastoreTx.Mutate(datastore.NewInsert(key, dst)); err != nil {
+		if _, err = tx.datastoreTx.Mutate(datastore.NewInsert(key, datastoreDst(dst))); err != nil {
 			return err
 		}
+		tx.markWritten(key)
 		return nil
 	}
 	var exister = func(key *datastore.Key) error {
@@ -71,7 +72,7 @@ func (db database) Insert(c context.Context, record record.Record, opts ...dal.I
 		// (unlike the transactional path) an AlreadyExists status surfaces
 		// directly from this call and is classified here.
 		var keys []*datastore.Key
-		if keys, err = db.client.Mutate(c, datastore.NewInsert(key, dst)); err != nil {
+		if keys, err = db.client.Mutate(c, datastore.NewInsert(key, datastoreDst(dst))); err != nil {
 			return wrapIfAlreadyExists(err)
 		}
 		updatePartialKey(record.Key(), keys[0])

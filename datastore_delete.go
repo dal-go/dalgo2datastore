@@ -11,7 +11,13 @@ import (
 type deleter = func(key *datastore.Key) error
 
 func (tx transaction) Delete(_ context.Context, key *record.Key) error {
-	return runDeleter(key, tx.datastoreTx.Delete)
+	return runDeleter(key, func(datastoreKey *datastore.Key) error {
+		if err := tx.datastoreTx.Delete(datastoreKey); err != nil {
+			return err
+		}
+		tx.markWritten(datastoreKey)
+		return nil
+	})
 }
 
 func (db database) Delete(ctx context.Context, record record.Record) (err error) {

@@ -67,7 +67,7 @@ func getByKey(key *record.Key, get getter, dst any) error {
 	if isIncomplete {
 		return errors.New("can't get record by incomplete key: " + strconv.Quote(key.String()))
 	}
-	if err = get(datastoreKey, dst); err != nil {
+	if err = get(datastoreKey, datastoreDst(dst)); err != nil {
 		err = handleGetByKeyError(key, err)
 	}
 	return err

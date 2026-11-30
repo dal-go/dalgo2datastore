@@ -11,7 +11,15 @@ import (
 type multiDeleter = func(keys []*datastore.Key) error
 
 func (tx transaction) DeleteMulti(ctx context.Context, keys []*record.Key) error {
-	return deleteMulti(keys, tx.datastoreTx.DeleteMulti)
+	return deleteMulti(keys, func(datastoreKeys []*datastore.Key) error {
+		if err := tx.datastoreTx.DeleteMulti(datastoreKeys); err != nil {
+			return err
+		}
+		for _, key := range datastoreKeys {
+			tx.markWritten(key)
+		}
+		return nil
+	})
 }
 
 func (db database) DeleteMulti(c context.Context, recordKeys []*record.Key) (err error) {
