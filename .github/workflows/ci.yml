@@ -8,7 +8,7 @@ on:
 
 jobs:
   go_ci:
-    uses: strongo/cicd/.github/workflows/workflow.yml@b9bc69e5e3c3123956fc82a41d393cdd0cb23cbf # v1.25.5
+    uses: strongo/cicd/.github/workflows/workflow.yml@28352de52e25d014654c4f88e2d0c5076421ea8c # v1.27.0
     permissions:
       contents: write
     secrets:
