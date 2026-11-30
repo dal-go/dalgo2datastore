@@ -23,7 +23,7 @@ func datastoreKeysAndValues(records []record.Record) (keys []*datastore.Key, val
 		if recordData, ok := data.(dal.DataWrapper); ok {
 			data = recordData.Data()
 		}
-		values[i] = data
+		values[i] = datastoreDst(data)
 	}
 	return
 }

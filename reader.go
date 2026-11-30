@@ -41,7 +41,7 @@ func (d *datastoreReader) Next() (rec record.Record, err error) {
 			data = rd.Data()
 		}
 		var key *datastore.Key
-		if key, err = d.iterator.Next(data); err != nil {
+		if key, err = d.iterator.Next(datastoreDst(data)); err != nil {
 			if errors.Is(err, iterator.Done) {
 				err = fmt.Errorf("%w: %v", dal.ErrNoMoreRecords, err)
 			}
