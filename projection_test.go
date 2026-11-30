@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/dal-go/dalgo/dal"
 )
@@ -98,5 +99,35 @@ func TestFieldProjectionEmbeddedAndFlattenedStructs(t *testing.T) {
 	want := city{Base: Base{Name: "Dublin"}}
 	if *c != want {
 		t.Fatalf("got %+v, want %+v (promoted Name kept, flatten zeroed, the rest zeroed)", *c, want)
+	}
+}
+
+type auditInfo struct{ SSN string }
+
+func TestFieldProjectionUnexportedEmbeddedAndLeafStructs(t *testing.T) {
+	type withAudit struct {
+		auditInfo
+		Name string
+	}
+	// The Datastore client loads an unexported embedded struct's exported
+	// fields as top-level properties, so an unselected one must be zeroed.
+	a := &withAudit{auditInfo: auditInfo{SSN: "secret"}, Name: "Dublin"}
+	if err := (fieldProjection{"Name": {}}).apply(a); err != nil || a.SSN != "" || a.Name != "Dublin" {
+		t.Fatalf("apply = %v, got %+v; want SSN zeroed and Name kept", err, *a)
+	}
+	// Selected, or already empty, it is fine.
+	if err := (fieldProjection{"Name": {}, "SSN": {}}).apply(&withAudit{auditInfo: auditInfo{SSN: "s"}}); err != nil {
+		t.Fatalf("selected SSN: %v", err)
+	}
+	if err := (fieldProjection{"Name": {}}).apply(&withAudit{Name: "x"}); err != nil {
+		t.Fatalf("empty SSN: %v", err)
+	}
+	type withTime struct {
+		time.Time
+		Name string
+	}
+	w := &withTime{Time: time.Unix(1, 0), Name: "x"}
+	if err := (fieldProjection{"Name": {}}).apply(w); err != nil || !w.Time.IsZero() {
+		t.Fatalf("embedded time.Time not zeroed: %v %v", err, w.Time)
 	}
 }

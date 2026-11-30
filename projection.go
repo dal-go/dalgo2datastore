@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
+
+	"cloud.google.com/go/datastore"
 
 	"github.com/dal-go/dalgo/dal"
 )
@@ -72,36 +75,50 @@ func (p fieldProjection) apply(data any) error {
 	if v.IsNil() {
 		return nil
 	}
-	p.applyToStruct(v.Elem())
-	return nil
+	return p.applyToStruct(v.Elem())
 }
 
 // applyToStruct zeroes the exported fields whose property is not selected.
 // An embedded struct's fields are stored as top-level properties, so it is
-// projected field by field. A `flatten` field is stored as dotted Field.Sub
-// properties, which a plain column can never select, so it is zeroed.
-func (p fieldProjection) applyToStruct(s reflect.Value) {
+// projected field by field, also when its type is unexported (the Datastore
+// client loads those fields too). Where such a field cannot be zeroed through
+// reflection, the record is refused rather than returned whole. A `flatten`
+// field is stored as dotted Field.Sub properties, which a plain column can
+// never select, so it is zeroed. time.Time and GeoPoint are single values.
+func (p fieldProjection) applyToStruct(s reflect.Value) error {
 	t := s.Type()
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		field := s.Field(i)
-		if !f.IsExported() || !field.CanSet() {
-			continue
-		}
-		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+		if f.Anonymous && f.Type.Kind() == reflect.Struct && !isLeafStruct(f.Type) {
 			if _, tagged := f.Tag.Lookup("datastore"); !tagged {
-				p.applyToStruct(field)
+				if err := p.applyToStruct(field); err != nil {
+					return err
+				}
 				continue
 			}
 		}
-		if datastoreTagHas(f, "flatten") {
-			field.SetZero()
+		if !f.IsExported() {
 			continue
 		}
-		if _, keep := p[datastorePropertyName(f)]; !keep {
-			field.SetZero()
+		keep := false
+		if !datastoreTagHas(f, "flatten") {
+			_, keep = p[datastorePropertyName(f)]
 		}
+		if keep || field.IsZero() {
+			continue
+		}
+		if !field.CanSet() {
+			return fmt.Errorf("%w: cannot hide field %s of %s", dal.ErrNotSupported, f.Name, t)
+		}
+		field.SetZero()
 	}
+	return nil
+}
+
+// isLeafStruct reports whether Datastore stores a struct type as one value.
+func isLeafStruct(t reflect.Type) bool {
+	return t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[datastore.GeoPoint]()
 }
 
 func datastoreTagHas(f reflect.StructField, option string) bool {
