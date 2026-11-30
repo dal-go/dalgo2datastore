@@ -127,7 +127,7 @@ func TestFieldProjectionUnexportedEmbeddedAndLeafStructs(t *testing.T) {
 		Name string
 	}
 	w := &withTime{Time: time.Unix(1, 0), Name: "x"}
-	if err := (fieldProjection{"Name": {}}).apply(w); err != nil || !w.Time.IsZero() {
+	if err := (fieldProjection{"Name": {}}).apply(w); err != nil || !w.IsZero() {
 		t.Fatalf("embedded time.Time not zeroed: %v %v", err, w.Time)
 	}
 }
