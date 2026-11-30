@@ -10,8 +10,8 @@ import (
 func dalQuery2datastoreQuery(query dal.Query) (q *datastore.Query, err error) {
 	switch query := query.(type) {
 	case dal.StructuredQuery:
-		if len(query.Columns()) > 0 {
-			return nil, fmt.Errorf("%w: column projection is not implemented for datastore queries", dal.ErrNotSupported)
+		if _, ok := projectionOf(query.Columns()); !ok {
+			return nil, fmt.Errorf("%w: only plain field columns can be projected in datastore queries", dal.ErrNotSupported)
 		}
 		if len(query.GroupBy()) > 0 {
 			return nil, fmt.Errorf("%w: GROUP BY is not implemented for datastore queries", dal.ErrNotSupported)

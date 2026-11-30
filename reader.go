@@ -51,6 +51,9 @@ func (d *datastoreReader) Next() (rec record.Record, err error) {
 		if k.ID, err = idFromDatastoreKey(key, k.IDKind); err != nil {
 			return rec, err
 		}
+		// Columns were validated when the query was built.
+		projection, _ := projectionOf(query.Columns())
+		projection.apply(data)
 		d.i++
 	default:
 		err = fmt.Errorf("%w: %T", dal.ErrNotSupported, d.query)
