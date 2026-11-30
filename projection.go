@@ -50,9 +50,7 @@ func projectionOf(columns []dal.Column) (projection fieldProjection, ok bool) {
 // apply drops unselected properties from map data and zeroes unselected
 // exported fields of struct data (matched by their Datastore property name).
 // Data of any other shape cannot be projected, so it is an error: the record
-// is not returned rather than returned whole. Embedded and flattened structs
-// are matched by their own field name, so selecting a promoted field zeroes
-// the whole embedded struct: that hides too much, never too little.
+// is not returned rather than returned whole.
 func (p fieldProjection) apply(data any) error {
 	if p == nil || data == nil {
 		return nil
@@ -74,18 +72,50 @@ func (p fieldProjection) apply(data any) error {
 	if v.IsNil() {
 		return nil
 	}
-	s := v.Elem()
+	p.applyToStruct(v.Elem())
+	return nil
+}
+
+// applyToStruct zeroes the exported fields whose property is not selected.
+// An embedded struct's fields are stored as top-level properties, so it is
+// projected field by field. A `flatten` field is stored as dotted Field.Sub
+// properties, which a plain column can never select, so it is zeroed.
+func (p fieldProjection) applyToStruct(s reflect.Value) {
 	t := s.Type()
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		if !f.IsExported() {
+		field := s.Field(i)
+		if !f.IsExported() || !field.CanSet() {
+			continue
+		}
+		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			if _, tagged := f.Tag.Lookup("datastore"); !tagged {
+				p.applyToStruct(field)
+				continue
+			}
+		}
+		if datastoreTagHas(f, "flatten") {
+			field.SetZero()
 			continue
 		}
 		if _, keep := p[datastorePropertyName(f)]; !keep {
-			s.Field(i).SetZero()
+			field.SetZero()
 		}
 	}
-	return nil
+}
+
+func datastoreTagHas(f reflect.StructField, option string) bool {
+	tag, ok := f.Tag.Lookup("datastore")
+	if !ok {
+		return false
+	}
+	_, options, _ := strings.Cut(tag, ",")
+	for _, o := range strings.Split(options, ",") {
+		if o == option {
+			return true
+		}
+	}
+	return false
 }
 
 func (p fieldProjection) applyToMap(m map[string]any) {

@@ -182,3 +182,21 @@ func TestMapEntitySavesTypedSlicesAndMaps(t *testing.T) {
 		t.Error("a map with non-string keys was saved")
 	}
 }
+
+func TestMapEntitySavesNamedScalarTypes(t *testing.T) {
+	type status string
+	type flag bool
+	type score float32
+	m := map[string]any{"Status": status("open"), "On": flag(true), "Score": score(1.5)}
+	properties, err := mapEntity{m: &m}.Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	for _, p := range properties {
+		got[p.Name] = p.Value
+	}
+	if got["Status"] != "open" || got["On"] != true || got["Score"] != float64(1.5) {
+		t.Fatalf("got %#v", got)
+	}
+}

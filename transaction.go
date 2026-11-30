@@ -162,6 +162,12 @@ func (tx transaction) Set(ctx context.Context, record record.Record) error {
 		return err
 	} else if isIncomplete {
 		return fmt.Errorf("transaction.Set() requires a complete key, got: %v", record.Key())
+	} else if tx.written[key.String()] {
+		// A buffered write in this transaction (an Update, say) would
+		// overwrite a direct Put at commit, so put through the transaction.
+		if _, err = tx.datastoreTx.Put(key, datastoreDst(data)); err != nil {
+			return fmt.Errorf("failed to update %s: %w", key2str(key), err)
+		}
 	} else if _, err = Put(ctx, tx.db.client, key, datastoreDst(data)); err != nil {
 		return fmt.Errorf("failed to update %s: %w", key2str(key), err)
 	} else {

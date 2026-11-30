@@ -1,10 +1,14 @@
 package dalgo2datastore
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 )
 
@@ -44,5 +48,22 @@ func TestApplyUpdatesRejectsAPathThroughAScalar(t *testing.T) {
 	data := map[string]any{"Name": "x"}
 	if err := applyUpdates(data, []update.Update{update.ByFieldPath(update.FieldPath{"Name", "First"}, "a")}, time.Now); err == nil {
 		t.Fatal("a path through a string was accepted")
+	}
+}
+
+func TestTransactionUpdateRefusesAKeyItAlreadyWrote(t *testing.T) {
+	tx := transaction{written: map[string]bool{}}
+	key := record.NewKeyWithID("Cities", "dublin")
+	datastoreKey, _, err := getDatastoreKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx.markWritten(datastoreKey)
+	err = tx.Update(context.Background(), key, []update.Update{update.ByFieldName("HasAirport", true)})
+	if !errors.Is(err, dal.ErrNotSupported) {
+		t.Fatalf("Update after a write = %v, want ErrNotSupported", err)
+	}
+	if err = tx.Update(context.Background(), key, nil, dal.WithExistsPrecondition()); !errors.Is(err, dal.ErrNotSupported) {
+		t.Fatalf("Update with a precondition = %v, want ErrNotSupported", err)
 	}
 }

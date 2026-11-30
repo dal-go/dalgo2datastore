@@ -119,8 +119,14 @@ func (e mapEntity) toDatastoreValue(value any, path string) (any, error) {
 		return int64(rv.Uint()), nil
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
 		return rv.Int(), nil
-	case reflect.Float32:
+	case reflect.Float32, reflect.Float64:
 		return rv.Float(), nil
+	case reflect.Int64:
+		return rv.Int(), nil
+	case reflect.String:
+		return rv.String(), nil // also a named string type
+	case reflect.Bool:
+		return rv.Bool(), nil
 	}
 	return value, nil
 }

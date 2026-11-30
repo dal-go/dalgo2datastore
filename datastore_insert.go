@@ -72,7 +72,7 @@ func (db database) Insert(c context.Context, record record.Record, opts ...dal.I
 		// (unlike the transactional path) an AlreadyExists status surfaces
 		// directly from this call and is classified here.
 		var keys []*datastore.Key
-		if keys, err = db.client.Mutate(c, datastore.NewInsert(key, dst)); err != nil {
+		if keys, err = db.client.Mutate(c, datastore.NewInsert(key, datastoreDst(dst))); err != nil {
 			return wrapIfAlreadyExists(err)
 		}
 		updatePartialKey(record.Key(), keys[0])

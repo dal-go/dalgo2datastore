@@ -78,3 +78,25 @@ func TestFieldProjectionApply(t *testing.T) {
 		}
 	}
 }
+
+func TestFieldProjectionEmbeddedAndFlattenedStructs(t *testing.T) {
+	type Base struct {
+		Name  string
+		Owner string
+	}
+	type Address struct{ City string }
+	type city struct {
+		Base
+		Address Address `datastore:",flatten"`
+		Country string
+	}
+	c := &city{Base: Base{Name: "Dublin", Owner: "x"}, Address: Address{City: "D"}, Country: "IE"}
+	p := fieldProjection{"Name": {}, "Address": {}}
+	if err := p.apply(c); err != nil {
+		t.Fatal(err)
+	}
+	want := city{Base: Base{Name: "Dublin"}}
+	if *c != want {
+		t.Fatalf("got %+v, want %+v (promoted Name kept, flatten zeroed, the rest zeroed)", *c, want)
+	}
+}
