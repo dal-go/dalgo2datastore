@@ -44,7 +44,9 @@ func (d *datastoreReader) Next() (rec record.Record, err error) {
 		var key *datastore.Key
 		if key, err = d.iterator.Next(datastoreDst(data)); err != nil {
 			if errors.Is(err, iterator.Done) {
-				err = fmt.Errorf("%w: %v", dal.ErrNoMoreRecords, err)
+				// The bare sentinel: some readers (dalgo's local aggregation)
+				// compare it with ==, not errors.Is.
+				err = dal.ErrNoMoreRecords
 			}
 			return rec, err
 		}
