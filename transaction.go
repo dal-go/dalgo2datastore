@@ -3,9 +3,9 @@ package dalgo2datastore
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"cloud.google.com/go/datastore"
-	"github.com/dal-go/dalgo/condeval"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
@@ -44,6 +44,7 @@ func (db database) runInTransaction(c context.Context, opts []dal.TransactionOpt
 	}
 	cmt, err = db.client.RunInTransaction(c, func(datastoreTx *datastore.Transaction) error {
 		tx.datastoreTx = datastoreTx
+		tx.written = map[string]bool{} // reset for each attempt
 		if err := f(tx); err != nil {
 			return err
 		}
@@ -67,7 +68,19 @@ type transaction struct {
 	db             database
 	dalgoTxOptions dal.TransactionOptions
 	datastoreTx    *datastore.Transaction
+	// written holds the keys this transaction has queued a write for. A
+	// Datastore transaction's reads do not see its own buffered writes, so an
+	// Update of such a key would apply its changes to the stale entity and
+	// discard the earlier write; Update refuses it instead.
+	written map[string]bool
 	dal.QueryExecutor
+}
+
+// markWritten records that the transaction queued a write for key.
+func (tx transaction) markWritten(key *datastore.Key) {
+	if tx.written != nil && key != nil {
+		tx.written[key.String()] = true
+	}
 }
 
 func (tx transaction) InsertMulti(ctx context.Context, records []record.Record, opts ...dal.InsertOption) error {
@@ -85,9 +98,12 @@ func (tx transaction) ID() string {
 }
 
 // Update reads the entity, applies the updates to it and writes it back, all
-// within the Datastore transaction, so the read and the write are atomic. An
-// unindexed property stays unindexed. Preconditions are refused rather than
-// ignored, so a caller relying on one fails closed.
+// within the Datastore transaction, so the read and the write are atomic.
+// Values are stored as given (an int stays an integer); update.DeleteField
+// removes a field and update.ServerTimestamp stores the current time.
+// Unindexed properties, at any depth, stay unindexed. Preconditions are
+// refused rather than ignored, and so is an Update of a key this transaction
+// has already written: Datastore reads would not see that write.
 func (tx transaction) Update(_ context.Context, key *record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
 	if len(preconditions) > 0 {
 		return fmt.Errorf("%w: update preconditions are not implemented for datastore", dal.ErrNotSupported)
@@ -99,17 +115,22 @@ func (tx transaction) Update(_ context.Context, key *record.Key, updates []updat
 	if isIncomplete {
 		return fmt.Errorf("transaction.Update() requires a complete key, got: %v", key)
 	}
+	if tx.written[datastoreKey.String()] {
+		return fmt.Errorf("%w: a datastore transaction cannot update %s after writing it, since its reads do not see its own writes",
+			dal.ErrNotSupported, key2str(datastoreKey))
+	}
 	data := map[string]any{}
 	entity := mapEntity{m: &data, noIndex: map[string]bool{}}
 	if err = tx.datastoreTx.Get(datastoreKey, entity); err != nil {
 		return handleGetByKeyError(key, err)
 	}
-	if err = condeval.ApplyUpdates(data, updates); err != nil {
+	if err = applyUpdates(data, updates, time.Now); err != nil {
 		return fmt.Errorf("failed to apply updates to %s: %w", key2str(datastoreKey), err)
 	}
 	if _, err = tx.datastoreTx.Put(datastoreKey, entity); err != nil {
 		return fmt.Errorf("failed to update %s: %w", key2str(datastoreKey), err)
 	}
+	tx.markWritten(datastoreKey)
 	return nil
 }
 
@@ -141,8 +162,10 @@ func (tx transaction) Set(ctx context.Context, record record.Record) error {
 		return err
 	} else if isIncomplete {
 		return fmt.Errorf("transaction.Set() requires a complete key, got: %v", record.Key())
-	} else if _, err = Put(ctx, tx.db.client, key, data); err != nil {
+	} else if _, err = Put(ctx, tx.db.client, key, datastoreDst(data)); err != nil {
 		return fmt.Errorf("failed to update %s: %w", key2str(key), err)
+	} else {
+		tx.markWritten(key)
 	}
 	return nil
 }

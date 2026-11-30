@@ -11,6 +11,11 @@ type multiSetter = func(keys []*datastore.Key, dst []any) error
 func (tx transaction) SetMulti(ctx context.Context, records []record.Record) error {
 	return setMulti(records, func(keys []*datastore.Key, dst []any) error {
 		_, err := tx.datastoreTx.PutMulti(keys, dst)
+		if err == nil {
+			for _, key := range keys {
+				tx.markWritten(key)
+			}
+		}
 		if err != nil {
 			return err
 		}

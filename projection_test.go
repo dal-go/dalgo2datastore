@@ -1,6 +1,7 @@
 package dalgo2datastore
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -35,12 +36,12 @@ func TestFieldProjectionApply(t *testing.T) {
 	p := fieldProjection{"Country": {}, "code": {}}
 
 	m := map[string]any{"Country": "IE", "Population": 5, "State": "x"}
-	p.apply(m)
+	_ = p.apply(m)
 	if !reflect.DeepEqual(m, map[string]any{"Country": "IE"}) {
 		t.Errorf("map: %v", m)
 	}
 	pm := &map[string]any{"Country": "IE", "Population": 5}
-	p.apply(pm)
+	_ = p.apply(pm)
 	if !reflect.DeepEqual(*pm, map[string]any{"Country": "IE"}) {
 		t.Errorf("*map: %v", *pm)
 	}
@@ -53,23 +54,27 @@ func TestFieldProjectionApply(t *testing.T) {
 		hidden     string
 	}
 	c := &city{Country: "IE", Population: 5, Code: "D", Skipped: "s", hidden: "h"}
-	p.apply(c)
+	_ = p.apply(c)
 	if *c != (city{Country: "IE", Code: "D", hidden: "h"}) {
 		t.Errorf("struct: %+v", *c)
 	}
 
-	// Nil projection, nil pointers and non-struct data are left alone.
+	// Nil projection, nil data and nil pointers are left alone.
 	var none fieldProjection
 	m2 := map[string]any{"Population": 5}
-	none.apply(m2)
-	if len(m2) != 1 {
-		t.Error("nil projection changed the data")
+	if err := none.apply(m2); err != nil || len(m2) != 1 {
+		t.Errorf("nil projection: %v %v", err, m2)
 	}
-	p.apply((*map[string]any)(nil))
-	p.apply((*city)(nil))
+	for _, data := range []any{nil, (*map[string]any)(nil), (*city)(nil)} {
+		if err := p.apply(data); err != nil {
+			t.Errorf("apply(%T) = %v", data, err)
+		}
+	}
+	// Data the projection cannot narrow is refused, not returned whole.
 	n := 3
-	p.apply(&n)
-	if n != 3 {
-		t.Error("non-struct pointer changed")
+	for _, data := range []any{&n, city{}, []string{"a"}} {
+		if err := p.apply(data); !errors.Is(err, dal.ErrNotSupported) {
+			t.Errorf("apply(%T) = %v, want ErrNotSupported", data, err)
+		}
 	}
 }

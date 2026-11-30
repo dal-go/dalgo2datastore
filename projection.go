@@ -1,6 +1,7 @@
 package dalgo2datastore
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -48,23 +49,30 @@ func projectionOf(columns []dal.Column) (projection fieldProjection, ok bool) {
 
 // apply drops unselected properties from map data and zeroes unselected
 // exported fields of struct data (matched by their Datastore property name).
-func (p fieldProjection) apply(data any) {
-	if p == nil {
-		return
+// Data of any other shape cannot be projected, so it is an error: the record
+// is not returned rather than returned whole. Embedded and flattened structs
+// are matched by their own field name, so selecting a promoted field zeroes
+// the whole embedded struct: that hides too much, never too little.
+func (p fieldProjection) apply(data any) error {
+	if p == nil || data == nil {
+		return nil
 	}
 	switch d := data.(type) {
 	case map[string]any:
 		p.applyToMap(d)
-		return
+		return nil
 	case *map[string]any:
 		if d != nil {
 			p.applyToMap(*d)
 		}
-		return
+		return nil
 	}
 	v := reflect.ValueOf(data)
-	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
-		return
+	if v.Kind() != reflect.Pointer || v.Type().Elem().Kind() != reflect.Struct {
+		return fmt.Errorf("%w: cannot project columns into %T", dal.ErrNotSupported, data)
+	}
+	if v.IsNil() {
+		return nil
 	}
 	s := v.Elem()
 	t := s.Type()
@@ -77,6 +85,7 @@ func (p fieldProjection) apply(data any) {
 			s.Field(i).SetZero()
 		}
 	}
+	return nil
 }
 
 func (p fieldProjection) applyToMap(m map[string]any) {

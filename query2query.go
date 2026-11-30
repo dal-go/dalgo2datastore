@@ -20,6 +20,9 @@ func dalQuery2datastoreQuery(query dal.Query) (q *datastore.Query, err error) {
 			return nil, fmt.Errorf("%w: HAVING is not implemented for datastore queries", dal.ErrNotSupported)
 		}
 		q = datastore.NewQuery(query.From().Base().Name())
+		if query.IntoRecord() == nil && len(query.Columns()) == 0 {
+			q = q.KeysOnly() // the reader loads no data for such a query
+		}
 		if limit := query.Limit(); limit > 0 {
 			q = q.Limit(limit)
 		}

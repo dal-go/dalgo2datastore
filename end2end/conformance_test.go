@@ -36,7 +36,7 @@ func TestConformance(t *testing.T) {
 	select {
 	case emulatorErr := <-handleEmulatorClosing(t, cmd):
 		emulatorExited = true
-		t.Logf("Datastore emulator exited before it was ready: %v", emulatorErr)
+		t.Fatalf("Datastore emulator exited before it was ready: %v", emulatorErr)
 	case <-waitForEmulatorReadiness(&emulatorExited):
 		if !emulatorExited {
 			runConformanceAgainstEmulator(t)

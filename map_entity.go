@@ -1,6 +1,9 @@
 package dalgo2datastore
 
 import (
+	"fmt"
+	"reflect"
+
 	"cloud.google.com/go/datastore"
 )
 
@@ -11,8 +14,9 @@ import (
 // Exists, an Update or a Delete.
 type mapEntity struct {
 	m *map[string]any
-	// noIndex, when set, records which loaded properties were stored
-	// unindexed, so a load-modify-save keeps them unindexed.
+	// noIndex, when set, records the dotted paths of properties that were
+	// stored unindexed, at any depth (array elements share their property's
+	// path), so a load-modify-save keeps them unindexed.
 	noIndex map[string]bool
 }
 
@@ -24,26 +28,40 @@ func (e mapEntity) Load(properties []datastore.Property) error {
 		*e.m = make(map[string]any, len(properties))
 	}
 	for _, p := range properties {
-		(*e.m)[p.Name] = fromDatastoreValue(p.Value)
-		if e.noIndex != nil && p.NoIndex {
-			e.noIndex[p.Name] = true
-		}
+		(*e.m)[p.Name] = e.fromDatastoreValue(p.Value, p.Name, p.NoIndex)
 	}
 	return nil
 }
 
 // Save writes one property per map entry; a nested map becomes a nested entity.
 func (e mapEntity) Save() ([]datastore.Property, error) {
-	properties := make([]datastore.Property, 0, len(*e.m))
-	for name, value := range *e.m {
-		properties = append(properties, datastore.Property{
-			Name: name, Value: toDatastoreValue(value), NoIndex: e.noIndex[name],
-		})
+	return e.properties(*e.m, "")
+}
+
+func (e mapEntity) properties(m map[string]any, prefix string) ([]datastore.Property, error) {
+	properties := make([]datastore.Property, 0, len(m))
+	for name, value := range m {
+		path := joinPath(prefix, name)
+		converted, err := e.toDatastoreValue(value, path)
+		if err != nil {
+			return nil, fmt.Errorf("property %s: %w", path, err)
+		}
+		properties = append(properties, datastore.Property{Name: name, Value: converted, NoIndex: e.noIndex[path]})
 	}
 	return properties, nil
 }
 
-func fromDatastoreValue(value any) any {
+func joinPath(prefix, name string) string {
+	if prefix == "" {
+		return name
+	}
+	return prefix + "." + name
+}
+
+func (e mapEntity) fromDatastoreValue(value any, path string, noIndex bool) any {
+	if noIndex && e.noIndex != nil {
+		e.noIndex[path] = true
+	}
 	switch v := value.(type) {
 	case *datastore.Entity:
 		if v == nil {
@@ -51,13 +69,13 @@ func fromDatastoreValue(value any) any {
 		}
 		m := make(map[string]any, len(v.Properties))
 		for _, p := range v.Properties {
-			m[p.Name] = fromDatastoreValue(p.Value)
+			m[p.Name] = e.fromDatastoreValue(p.Value, joinPath(path, p.Name), p.NoIndex)
 		}
 		return m
 	case []any:
 		out := make([]any, len(v))
 		for i, item := range v {
-			out[i] = fromDatastoreValue(item)
+			out[i] = e.fromDatastoreValue(item, path, false)
 		}
 		return out
 	default:
@@ -65,23 +83,58 @@ func fromDatastoreValue(value any) any {
 	}
 }
 
-func toDatastoreValue(value any) any {
+// toDatastoreValue converts a map value to a Datastore property value: a map
+// with string keys becomes an entity, and a slice (other than []byte) becomes
+// []any, both at any depth and of any element type.
+func (e mapEntity) toDatastoreValue(value any, path string) (any, error) {
 	switch v := value.(type) {
+	case nil, []byte:
+		return value, nil
 	case map[string]any:
-		entity := &datastore.Entity{Properties: make([]datastore.Property, 0, len(v))}
-		for name, item := range v {
-			entity.Properties = append(entity.Properties, datastore.Property{Name: name, Value: toDatastoreValue(item)})
+		properties, err := e.properties(v, path)
+		if err != nil {
+			return nil, err
 		}
-		return entity
+		return &datastore.Entity{Properties: properties}, nil
 	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = toDatastoreValue(item)
-		}
-		return out
-	default:
-		return value
+		return e.sliceValue(reflect.ValueOf(v), path)
 	}
+	rv := reflect.ValueOf(value)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			return value, nil // a byte slice or array is a blob
+		}
+		return e.sliceValue(rv, path)
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return nil, fmt.Errorf("map keys must be strings, got %s", rv.Type().Key())
+		}
+		m := make(map[string]any, rv.Len())
+		for _, key := range rv.MapKeys() {
+			m[key.String()] = rv.MapIndex(key).Interface()
+		}
+		return e.toDatastoreValue(m, path)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
+		return int64(rv.Uint()), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+		return rv.Int(), nil
+	case reflect.Float32:
+		return rv.Float(), nil
+	}
+	return value, nil
+}
+
+func (e mapEntity) sliceValue(rv reflect.Value, path string) (any, error) {
+	out := make([]any, rv.Len())
+	for i := range out {
+		item, err := e.toDatastoreValue(rv.Index(i).Interface(), path)
+		if err != nil {
+			return nil, fmt.Errorf("element %d: %w", i, err)
+		}
+		out[i] = item
+	}
+	return out, nil
 }
 
 // datastoreDst returns what the Datastore client should load into or save

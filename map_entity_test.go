@@ -102,3 +102,83 @@ func TestMapEntityKeepsUnindexedPropertiesUnindexed(t *testing.T) {
 		}
 	}
 }
+
+func TestMapEntityKeepsNestedUnindexedPropertiesUnindexed(t *testing.T) {
+	m := map[string]any{}
+	e := mapEntity{m: &m, noIndex: map[string]bool{}}
+	nested := &datastore.Entity{Properties: []datastore.Property{
+		{Name: "Body", Value: "long", NoIndex: true},
+		{Name: "Title", Value: "t"},
+	}}
+	if err := e.Load([]datastore.Property{
+		{Name: "Post", Value: nested},
+		{Name: "Posts", Value: []any{&datastore.Entity{Properties: []datastore.Property{{Name: "Body", Value: "b", NoIndex: true}}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	properties, err := e.Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := map[string]bool{}
+	var walk func(prefix string, ps []datastore.Property)
+	walk = func(prefix string, ps []datastore.Property) {
+		for _, p := range ps {
+			path := joinPath(prefix, p.Name)
+			flags[path] = p.NoIndex
+			switch v := p.Value.(type) {
+			case *datastore.Entity:
+				walk(path, v.Properties)
+			case []any:
+				for _, item := range v {
+					if ent, ok := item.(*datastore.Entity); ok {
+						walk(path, ent.Properties)
+					}
+				}
+			}
+		}
+	}
+	walk("", properties)
+	if !flags["Post.Body"] || flags["Post.Title"] || !flags["Posts.Body"] {
+		t.Fatalf("NoIndex flags = %v", flags)
+	}
+}
+
+func TestMapEntitySavesTypedSlicesAndMaps(t *testing.T) {
+	m := map[string]any{
+		"Tags":   []string{"a", "b"},
+		"Rows":   []map[string]any{{"N": 1}},
+		"Labels": map[string]string{"k": "v"},
+		"Small":  uint16(7),
+		"Blob":   []byte{1},
+	}
+	properties, err := mapEntity{m: &m}.Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	for _, p := range properties {
+		got[p.Name] = p.Value
+	}
+	if !reflect.DeepEqual(got["Tags"], []any{"a", "b"}) {
+		t.Errorf("Tags = %#v", got["Tags"])
+	}
+	if rows, ok := got["Rows"].([]any); !ok || len(rows) != 1 {
+		t.Errorf("Rows = %#v", got["Rows"])
+	} else if _, ok := rows[0].(*datastore.Entity); !ok {
+		t.Errorf("Rows[0] = %T, want *datastore.Entity", rows[0])
+	}
+	if _, ok := got["Labels"].(*datastore.Entity); !ok {
+		t.Errorf("Labels = %T", got["Labels"])
+	}
+	if got["Small"] != int64(7) {
+		t.Errorf("Small = %#v", got["Small"])
+	}
+	if !reflect.DeepEqual(got["Blob"], []byte{1}) {
+		t.Errorf("Blob = %#v", got["Blob"])
+	}
+	bad := map[string]any{"M": map[int]string{1: "x"}}
+	if _, err := (mapEntity{m: &bad}).Save(); err == nil {
+		t.Error("a map with non-string keys was saved")
+	}
+}
