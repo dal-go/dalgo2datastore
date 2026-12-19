@@ -6,10 +6,10 @@ toolchain go1.27.5
 
 require (
 	cloud.google.com/go/datastore v1.29.0
-	github.com/dal-go/dalgo v0.105.3
+	github.com/dal-go/dalgo v0.105.4
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/stretchr/testify v1.12.1
-	github.com/strongo/log v0.3.8
+	github.com/strongo/log v0.3.9
 	google.golang.org/api v0.319.0
 	google.golang.org/grpc v1.86.0
 )
