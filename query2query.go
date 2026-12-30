@@ -69,6 +69,18 @@ var dalOperator2datastore = map[dal.Operator]string{
 	dal.In:             "in",
 }
 
+func unsupportedNullCondition(c *dal.IsNullCondition) error {
+	if c == nil {
+		return fmt.Errorf("%w: nil *dal.IsNullCondition", dal.ErrNotSupported)
+	}
+	if c.Negated() {
+		return fmt.Errorf("%w: IS NOT NULL is not implemented by the datastore adapter", dal.ErrNotSupported)
+	}
+	// FilterField(name, "=", nil) misses entities without the property.
+	// In dalgo, IS NULL must also match those entities.
+	return fmt.Errorf("%w: IS NULL is not implemented by the datastore adapter", dal.ErrNotSupported)
+}
+
 func applyWhere(where dal.Condition, q *datastore.Query) (*datastore.Query, error) {
 	if where == nil {
 		return q, nil
@@ -125,6 +137,10 @@ func applyWhere(where dal.Condition, q *datastore.Query) (*datastore.Query, erro
 				if q, err = applyComparison(c); err != nil {
 					return q, err
 				}
+			case dal.IsNullCondition:
+				return q, unsupportedNullCondition(&c)
+			case *dal.IsNullCondition:
+				return q, unsupportedNullCondition(c)
 			default:
 				return q, fmt.Errorf("only comparisons are supported in group condition, got: %T", c)
 			}
@@ -132,6 +148,10 @@ func applyWhere(where dal.Condition, q *datastore.Query) (*datastore.Query, erro
 		return q, nil
 	case dal.Comparison:
 		return applyComparison(cond)
+	case dal.IsNullCondition:
+		return q, unsupportedNullCondition(&cond)
+	case *dal.IsNullCondition:
+		return q, unsupportedNullCondition(cond)
 	default:
 		return q, fmt.Errorf("only comparison or group conditions are supported at root level of where clause, got: %T", cond)
 	}
